@@ -1,24 +1,26 @@
+#!/usr/bin/env python3
+"""Fast repository integrity checks; these do not replace HDL simulation."""
 from pathlib import Path
 import subprocess
 import sys
 
-root = Path(__file__).resolve().parents[1]
-rtl = (root / "rtl/vector_dot_product.sv").read_text()
-tb = (root / "tb/tb_vector_dot_product.sv").read_text()
+ROOT = Path(__file__).resolve().parents[1]
+rtl = (ROOT / "rtl/vector_dot_product.sv").read_text()
+tb = (ROOT / "tb/tb_vector_dot_product.sv").read_text()
 checks = {
-    "parameterized vector datapath": "VECTOR_LEN=8" in rtl and "DATA_WIDTH=16" in rtl,
-    "signed multiplication": "logic signed [2*DATA_WIDTH-1:0] product" in rtl,
-    "accumulator overflow detection": "term_overflow" in rtl,
-    "saturation control": "if(saturate)" in rtl,
-    "busy/done control": "busy<=0; done<=1" in rtl,
-    "back-to-back vector cases": "run_case(1); run_case(7)" in tb,
-    "independent Python reference": (root / "scripts/reference_model.py").exists(),
+    "parameterized signed datapath": "parameter int DATA_WIDTH" in rtl and "parameter int VECTOR_LEN" in rtl,
+    "full-width signed product": "2*DATA_WIDTH-1:0" in rtl and "product_ext = product" in rtl,
+    "signed overflow detection": "overflow_now" in rtl and "accum_sum[ACC_WIDTH-1]" in rtl,
+    "optional saturation": "selected_sum" in rtl and "saturate" in rtl,
+    "one-cycle done pulse": "done <= 1'b0" in rtl and "done <= 1'b1" in rtl,
+    "busy command rejection": "start && !busy" in rtl,
+    "overflow directed tests": "run_case(1, 0)" in tb and "run_case(2, 1)" in tb,
+    "reset-abort test": "asynchronous reset did not clear" in tb,
+    "busy-start test": "if (busy) start = 1'b1" in tb,
 }
-for name, ok in checks.items():
-    print(f"{'PASS' if ok else 'FAIL'}: {name}")
+for label, passed in checks.items():
+    print(f"{'PASS' if passed else 'FAIL'}: {label}")
 if not all(checks.values()):
     sys.exit(1)
-proc = subprocess.run([sys.executable, str(root / "scripts/reference_model.py")], capture_output=True, text=True)
-print(proc.stdout, end="")
-print(proc.stderr, end="")
-sys.exit(proc.returncode)
+subprocess.run([sys.executable, str(ROOT / "scripts/reference_model.py")], check=True)
+print(f"PASS: {len(checks)} structural checks; Python model regression passed")

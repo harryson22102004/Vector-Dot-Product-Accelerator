@@ -1,29 +1,46 @@
-# Vector Dot-Product Accelerator — RTL Design and Verification
+# Parameterized Vector Dot-Product Accelerator
 
-A parameterized signed MAC datapath computing a vector dot product over a sequenced, single-lane engine.
+A cycle-sequenced signed multiply-accumulate (MAC) engine in SystemVerilog. The design accepts two unpacked input vectors, computes one product per active clock, and returns a fixed-width signed result with sticky overflow reporting and optional saturating arithmetic.
 
-## Implemented
-- Parameterized data width, vector length and accumulator width.
-- Signed multiply-accumulate sequencing with one product per cycle.
-- Signed overflow detection and optional saturation control.
-- Directed SystemVerilog smoke test against a reference sum.
-- Independent Python fixed-width arithmetic model with deterministic randomized cases.
-- Structural checks and CI workflow.
+## Architecture
 
-## Layout
-- `rtl/vector_dot_product.sv` — MAC datapath and controller.
-- `tb/tb_vector_dot_product.sv` — directed RTL testbench.
-- `scripts/reference_model.py` — independent integer model.
-- `scripts/sanity_check.py` — structural checker.
-- `docs/` — specification, verification plan and status.
+- **Datapath:** signed DATA_WIDTH × DATA_WIDTH multiplication, explicit sign extension, ACC_WIDTH accumulator.
+- **Controller:** accepts start only while idle; ignores starts during execution; asserts busy during the operation and pulses done for one cycle after the final term.
+- **Arithmetic:** two's-complement overflow detection on every accumulation step. saturate=0 wraps to ACC_WIDTH; saturate=1 clamps at the overflowing step.
+- **Latency:** one command-acceptance edge followed by exactly VECTOR_LEN accumulation edges. One result per command; no pipelining.
+- **Reset:** active-low asynchronous reset clears control, result and status. Reset during an operation aborts it.
 
-## Run
-```sh
-python3 scripts/sanity_check.py
-python3 scripts/reference_model.py
-make sim
-```
-Install Icarus Verilog for `make sim`. Concurrent SVA properties are guarded by `ENABLE_SVA`.
+## Repository map
 
-## Architectural honesty
-This is a single-lane sequential MAC engine, not a highly parallel production accelerator. It does not yet implement a streaming ready/valid input interface, register map, multiple parallel MAC lanes or a complete UVM environment. No RTL simulation, synthesis, timing, area, power or PPA numbers are claimed.
+- rtl/vector_dot_product.sv — synthesizable parameterized RTL.
+- tb/tb_vector_dot_product.sv — self-checking regression for directed overflow, saturation, reset-abort, busy-start and randomized vectors.
+- scripts/reference_model.py — independent fixed-width Python model.
+- scripts/sanity_check.py — repository/feature integrity checks.
+- docs/ — interface contract, verification plan and result status.
+
+## Run locally
+
+Install Icarus Verilog and Python 3.10+, then run:
+
+    make test
+
+Or run the independent model and RTL test separately:
+
+    python3 scripts/reference_model.py
+    make sim
+
+GitHub Actions runs the Python checks and the Icarus RTL test on pushes and pull requests.
+
+## Parameters and constraints
+
+| Parameter | Default | Contract |
+|---|---:|---|
+| DATA_WIDTH | 16 | Signed input width, at least 1 |
+| VECTOR_LEN | 8 | Element-pair count, at least 1 |
+| ACC_WIDTH | 2*DATA_WIDTH+$clog2(VECTOR_LEN)+1 | At least 2*DATA_WIDTH |
+
+The default accumulator is conservatively sized for the complete vector sum. The testbench deliberately uses a narrower 16-bit accumulator and 8-bit inputs to exercise wrap and saturation.
+
+## Scope and limitations
+
+This is a **single-lane sequential MAC**, not a multi-lane high-throughput accelerator. Operands are supplied as unpacked ports; there is no DMA, AXI interface, coefficient SRAM, streaming ready/valid protocol, clock gating or software register map. No synthesis, timing, area, power, FPGA-board or ASIC PPA result is claimed. Functional simulation is not formal proof.
